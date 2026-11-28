@@ -1,0 +1,724 @@
+#!/usr/bin/env python3
+"""embalses — consulta el boletín hidrológico semanal del MITECO.
+
+Descarga el ZIP del boletín (BD-Embalses.mdb), lo exporta con mdbtools y
+guarda una caché SQLite para responder rápido.
+
+    embalses buscar NOMBRE
+    embalses estado NOMBRE
+    embalses cuenca NOMBRE
+
+Todas aceptan --json o --csv.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+
+PAGINA_URL = (
+    "https://www.miteco.gob.es/es/agua/temas/evaluacion-de-los-recursos-hidricos/"
+    "boletin-hidrologico.html"
+)
+ZIP_URL = (
+    "https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/evaluacion-de-los-"
+    "recursos-hidricos/boletin-hidrologico/Historico-de-embalses/BD-Embalses.zip"
+)
+UA = "embalses/1.0 (consulta boletín hidrológico MITECO)"
+TTL = 6 * 3600  # segundos antes de volver a comprobar si el boletín cambió
+
+
+# --------------------------------------------------------------------------
+# utilidades
+# --------------------------------------------------------------------------
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def sin_acentos(texto):
+    """Minúsculas y sin diacríticos, para buscar sin preocuparse por tildes."""
+    desc = unicodedata.normalize("NFKD", texto)
+    return "".join(c for c in desc if not unicodedata.combining(c)).casefold().strip()
+
+
+def num(texto):
+    """Convierte '91,00' o '91.00' en float; vacío en None."""
+    texto = (texto or "").strip()
+    if not texto:
+        return None
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
+    try:
+        return float(texto)
+    except ValueError:
+        return None
+
+
+def redondear(valor, decimales=2):
+    return None if valor is None else round(valor, decimales)
+
+
+def variacion(actual, referencia):
+    """Diferencia absoluta y relativa (en %) frente a una referencia."""
+    if actual is None or referencia is None:
+        return None, None
+    dif = actual - referencia
+    return dif, (None if referencia == 0 else dif / referencia * 100)
+
+
+def porcentaje(obs):
+    total, actual = obs["total"], obs["actual"]
+    if total is None or actual is None or total == 0:
+        return None
+    return round(actual / total * 100, 1)
+
+
+def cache_dir():
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".cache"
+    )
+    ruta = os.path.join(base, "embalses")
+    os.makedirs(ruta, exist_ok=True)
+    return ruta
+
+
+def exige_mdbtools():
+    faltan = [h for h in ("mdb-tables", "mdb-export") if not shutil.which(h)]
+    if faltan:
+        sys.exit(
+            "Falta mdbtools ({}). Instálalo con:\n"
+            "  macOS:  brew install mdbtools\n"
+            "  Debian: sudo apt install mdbtools".format(", ".join(faltan))
+        )
+
+
+# --------------------------------------------------------------------------
+# descarga y caché
+# --------------------------------------------------------------------------
+
+
+def descargar(url, headers=None, timeout=180):
+    peticion = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    try:
+        with urllib.request.urlopen(peticion, timeout=timeout) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            return 304, exc.headers, b""
+        raise
+
+
+def url_del_zip():
+    """Lee la página del boletín y devuelve el enlace al ZIP."""
+    try:
+        _, _, html = descargar(PAGINA_URL, timeout=60)
+        texto = html.decode("utf-8", "replace")
+        enlaces = re.findall(r'href="([^"]+\.zip)"', texto, re.I)
+        for enlace in enlaces:
+            if "embalse" in enlace.lower() or "boletin" in enlace.lower():
+                return urllib.parse.urljoin(PAGINA_URL, enlace)
+        if enlaces:
+            return urllib.parse.urljoin(PAGINA_URL, enlaces[0])
+    except (urllib.error.URLError, OSError) as exc:
+        log("aviso: no se pudo leer la página del boletín ({}); uso el ZIP conocido".format(exc))
+    return ZIP_URL
+
+
+def tabla_de_datos(mdb):
+    salida = subprocess.run(
+        ["mdb-tables", "-1", mdb], capture_output=True, text=True, check=True
+    ).stdout
+    for nombre in salida.splitlines():
+        if "embalse" in nombre.lower() and "dato" in nombre.lower():
+            return nombre.strip()
+    lineas = [ln.strip() for ln in salida.splitlines() if ln.strip()]
+    if not lineas:
+        raise RuntimeError("el .mdb no contiene tablas")
+    return lineas[0]
+
+
+def construir_cache(mdb, destino):
+    """Exporta el .mdb con mdbtools a una base SQLite temporal."""
+    tabla = tabla_de_datos(mdb)
+    temporal = destino + ".tmp"
+    if os.path.exists(temporal):
+        os.remove(temporal)
+    con = sqlite3.connect(temporal)
+    con.executescript(
+        """
+        PRAGMA journal_mode = OFF;
+        PRAGMA synchronous = OFF;
+        CREATE TABLE embalses (
+            id INTEGER PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            cuenca TEXT NOT NULL,
+            norm TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX ux_embalses ON embalses (nombre, cuenca);
+        CREATE TABLE datos (
+            embalse_id INTEGER NOT NULL,
+            fecha TEXT NOT NULL,
+            total REAL,
+            actual REAL,
+            electrico INTEGER,
+            PRIMARY KEY (embalse_id, fecha)
+        ) WITHOUT ROWID;
+        CREATE INDEX ix_datos_fecha ON datos (fecha);
+        CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);
+        """
+    )
+    proceso = subprocess.Popen(
+        ["mdb-export", "-T", "%Y-%m-%d", mdb, tabla],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    ids = {}
+    filas = []
+    total = 0
+    try:
+        lector = csv.reader(proceso.stdout)
+        cabecera = [c.strip().upper() for c in next(lector)]
+        idx = {nombre: i for i, nombre in enumerate(cabecera)}
+        try:
+            i_cuenca = idx["AMBITO_NOMBRE"]
+            i_embalse = idx["EMBALSE_NOMBRE"]
+            i_fecha = idx["FECHA"]
+            i_total = idx["AGUA_TOTAL"]
+            i_actual = idx["AGUA_ACTUAL"]
+        except KeyError as exc:
+            raise RuntimeError("columna inesperada en el boletín: {}".format(exc))
+        i_electrico = idx.get("ELECTRICO_FLAG")
+
+        for fila in lector:
+            if len(fila) <= i_actual:
+                continue
+            cuenca = fila[i_cuenca].strip()
+            embalse = fila[i_embalse].strip()
+            if not embalse:
+                continue
+            clave = (embalse, cuenca)
+            ident = ids.get(clave)
+            if ident is None:
+                cur = con.execute(
+                    "INSERT INTO embalses (nombre, cuenca, norm) VALUES (?, ?, ?)",
+                    (embalse, cuenca, sin_acentos(embalse)),
+                )
+                ident = ids[clave] = cur.lastrowid
+            elect = None
+            if i_electrico is not None and len(fila) > i_electrico:
+                valor = fila[i_electrico].strip()
+                elect = int(valor) if valor.isdigit() else None
+            filas.append(
+                (
+                    ident,
+                    fila[i_fecha].strip(),
+                    num(fila[i_total]),
+                    num(fila[i_actual]),
+                    elect,
+                )
+            )
+            total += 1
+            if len(filas) >= 20000:
+                con.executemany("INSERT OR IGNORE INTO datos VALUES (?,?,?,?,?)", filas)
+                filas.clear()
+        if filas:
+            con.executemany("INSERT OR IGNORE INTO datos VALUES (?,?,?,?,?)", filas)
+        con.commit()
+    finally:
+        proceso.stdout.close()
+        codigo = proceso.wait()
+    if codigo != 0:
+        con.close()
+        raise RuntimeError("mdb-export terminó con código {}".format(codigo))
+    con.execute("INSERT INTO meta VALUES ('filas', ?)", (str(total),))
+    con.commit()
+    con.close()
+    os.replace(temporal, destino)
+
+
+def _guardar_meta(ruta, meta):
+    with open(ruta, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh)
+
+
+def refrescar(cache, db):
+    """Comprueba si el boletín cambió; descarga y reconstruye si hace falta."""
+    meta_ruta = os.path.join(cache, "meta.json")
+    meta = {}
+    if os.path.exists(meta_ruta):
+        try:
+            with open(meta_ruta, encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError):
+            meta = {}
+    url = url_del_zip()
+    cabeceras = {}
+    if meta.get("last_modified") and meta.get("url") == url:
+        cabeceras["If-Modified-Since"] = meta["last_modified"]
+    log("comprobando el boletín en miteco.gob.es…")
+    estado, respuesta, cuerpo = descargar(url, cabeceras)
+    if estado == 304:
+        log("el boletín no ha cambiado")
+        meta["checked_at"] = dt.datetime.now(dt.timezone.utc).timestamp()
+        _guardar_meta(meta_ruta, meta)
+        return False
+
+    log("descargando boletín ({:.1f} MB)…".format(len(cuerpo) / 1e6))
+    trabajo = tempfile.mkdtemp(prefix="embalses-", dir=cache)
+    try:
+        ruta_zip = os.path.join(trabajo, "boletin.zip")
+        with open(ruta_zip, "wb") as fh:
+            fh.write(cuerpo)
+        with zipfile.ZipFile(ruta_zip) as zf:
+            mdb = None
+            for info in zf.infolist():
+                if info.filename.lower().endswith((".mdb", ".accdb")):
+                    mdb = zf.extract(info, trabajo)
+                    break
+            if mdb is None:
+                raise RuntimeError("el ZIP no contiene ningún .mdb")
+        log(
+            "extrayendo {} ({:.0f} MB) con mdbtools, puede tardar…".format(
+                os.path.basename(mdb), os.path.getsize(mdb) / 1e6
+            )
+        )
+        construir_cache(mdb, db)
+    finally:
+        shutil.rmtree(trabajo, ignore_errors=True)
+
+    _guardar_meta(
+        meta_ruta,
+        {
+            "url": url,
+            "last_modified": respuesta.get("Last-Modified"),
+            "checked_at": dt.datetime.now(dt.timezone.utc).timestamp(),
+        },
+    )
+    return True
+
+
+def abrir_db():
+    """Devuelve una conexión a la caché, actualizándola si toca."""
+    exige_mdbtools()
+    cache = cache_dir()
+    db = os.path.join(cache, "embalses.sqlite3")
+    meta_ruta = os.path.join(cache, "meta.json")
+    fresco = False
+    if os.path.exists(db) and os.path.exists(meta_ruta):
+        try:
+            with open(meta_ruta, encoding="utf-8") as fh:
+                comprobado = json.load(fh).get("checked_at", 0)
+            fresco = (dt.datetime.now(dt.timezone.utc).timestamp() - comprobado) < TTL
+        except (OSError, ValueError):
+            fresco = False
+    if not fresco:
+        try:
+            refrescar(cache, db)
+        except (
+            urllib.error.URLError,
+            OSError,
+            RuntimeError,
+            zipfile.BadZipFile,
+            subprocess.SubprocessError,
+        ) as exc:
+            if not os.path.exists(db):
+                sys.exit("no se pudo descargar el boletín: {}".format(exc))
+            log("aviso: sin conexión con el boletín ({}); uso los datos en caché".format(exc))
+    return sqlite3.connect(db)
+
+
+# --------------------------------------------------------------------------
+# consultas
+# --------------------------------------------------------------------------
+
+
+def buscar_embalses(con, patron):
+    norm = sin_acentos(patron)
+    filas = con.execute(
+        "SELECT nombre, cuenca FROM embalses WHERE norm LIKE ? ORDER BY nombre",
+        ("%" + norm + "%",),
+    ).fetchall()
+
+    def orden(item):
+        n = sin_acentos(item[0])
+        return (0 if n == norm else 1 if n.startswith(norm) else 2, n)
+
+    return sorted(filas, key=orden)
+
+
+def serie_embalse(con, nombre, cuenca):
+    filas = con.execute(
+        "SELECT d.fecha, d.total, d.actual FROM datos d "
+        "JOIN embalses e ON e.id = d.embalse_id "
+        "WHERE e.nombre = ? AND e.cuenca = ? ORDER BY d.fecha",
+        (nombre, cuenca),
+    )
+    return [
+        {"fecha": dt.date.fromisoformat(f), "total": t, "actual": a, "n": None}
+        for f, t, a in filas
+    ]
+
+
+def serie_cuenca(con, cuenca):
+    filas = con.execute(
+        "SELECT d.fecha, SUM(d.total), SUM(d.actual), COUNT(*) FROM datos d "
+        "JOIN embalses e ON e.id = d.embalse_id "
+        "WHERE e.cuenca = ? AND d.total IS NOT NULL AND d.actual IS NOT NULL "
+        "GROUP BY d.fecha ORDER BY d.fecha",
+        (cuenca,),
+    )
+    return [
+        {"fecha": dt.date.fromisoformat(f), "total": t, "actual": a, "n": n}
+        for f, t, a, n in filas
+    ]
+
+
+def mismo_dia(ultimo, anio):
+    """La misma fecha del boletín trasladada a otro año."""
+    try:
+        return ultimo.replace(year=anio)
+    except ValueError:  # 29 de febrero en año no bisiesto
+        return dt.date(anio, 2, 28)
+
+
+def comparar_anios(serie, ultimo):
+    """Dato de cada año anterior más cercano a la misma semana."""
+    candidatos = {}
+    for obs in serie[:-1]:
+        anio = obs["fecha"].year
+        if anio >= ultimo["fecha"].year or obs["actual"] is None:
+            continue
+        distancia = abs((obs["fecha"] - mismo_dia(ultimo["fecha"], anio)).days)
+        if distancia > 7:
+            continue
+        previo = candidatos.get(anio)
+        if previo is None or distancia < previo[0]:
+            candidatos[anio] = (distancia, obs)
+    resultado = []
+    for anio in sorted(candidatos, reverse=True):
+        obs = candidatos[anio][1]
+        dif, pct = variacion(ultimo["actual"], obs["actual"])
+        resultado.append(
+            {
+                "anio": anio,
+                "fecha": obs["fecha"].isoformat(),
+                "agua_total_hm3": redondear(obs["total"]),
+                "agua_actual_hm3": redondear(obs["actual"]),
+                "porcentaje": porcentaje(obs),
+                "variacion_hm3": redondear(dif),
+                "variacion_pct": redondear(pct, 1),
+            }
+        )
+    return resultado
+
+
+def resumen(serie):
+    """Último dato, semana anterior y la misma semana de años anteriores."""
+    if not serie:
+        return None
+    ultimo = serie[-1]
+    anterior = serie[-2] if len(serie) > 1 else None
+    dif, pct = variacion(ultimo["actual"], anterior["actual"] if anterior else None)
+    actual = {
+        "fecha": ultimo["fecha"].isoformat(),
+        "agua_total_hm3": redondear(ultimo["total"]),
+        "agua_actual_hm3": redondear(ultimo["actual"]),
+        "porcentaje": porcentaje(ultimo),
+    }
+    if ultimo["n"] is not None:
+        actual["embalses_con_dato"] = ultimo["n"]
+    return {
+        "ultimo": actual,
+        "semana_anterior": (
+            {
+                "fecha": anterior["fecha"].isoformat(),
+                "agua_total_hm3": redondear(anterior["total"]),
+                "agua_actual_hm3": redondear(anterior["actual"]),
+                "porcentaje": porcentaje(anterior),
+                "variacion_hm3": redondear(dif),
+                "variacion_pct": redondear(pct, 1),
+            }
+            if anterior
+            else None
+        ),
+        "anios_anteriores": comparar_anios(serie, ultimo),
+    }
+
+
+# --------------------------------------------------------------------------
+# salida
+# --------------------------------------------------------------------------
+
+
+def fmt_num(valor, decimales=1):
+    if valor is None:
+        return "—"
+    texto = "{:,.{d}f}".format(valor, d=decimales)
+    return texto.replace(",", "@").replace(".", ",").replace("@", ".")
+
+
+def fmt_pct(valor):
+    return "—" if valor is None else fmt_num(valor) + " %"
+
+
+def fmt_sig(valor, decimales=1, sufijo=""):
+    if valor is None:
+        return "—"
+    return ("+" if valor > 0 else "") + fmt_num(valor, decimales) + sufijo
+
+
+def fmt_hm3(valor):
+    return "—" if valor is None else fmt_num(valor) + " hm³"
+
+
+def tabla(cabecera, filas, alinear_derecha):
+    """Filas de texto alineadas por columnas."""
+    todo = [cabecera] + filas
+    anchos = [max(len(f[i]) for f in todo) for i in range(len(cabecera))]
+    salida = []
+    for f in todo:
+        celdas = []
+        for i, celda in enumerate(f):
+            celdas.append(
+                celda.rjust(anchos[i]) if alinear_derecha[i] else celda.ljust(anchos[i])
+            )
+        salida.append("  ".join(celdas).rstrip())
+    return salida
+
+
+def salida_buscar(resultados, modo):
+    if modo == "json":
+        print(
+            json.dumps(
+                [{"embalse": n, "cuenca": c} for n, c in resultados],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    elif modo == "csv":
+        w = csv.writer(sys.stdout, lineterminator="\n")
+        w.writerow(["embalse", "cuenca"])
+        w.writerows(resultados)
+    else:
+        ancho = max(len(n) for n, _ in resultados)
+        for nombre, cuenca in resultados:
+            print("{:<{a}}  {}".format(nombre, cuenca, a=ancho))
+
+
+CAMPOS_CSV = [
+    "referencia",
+    "fecha",
+    "agua_total_hm3",
+    "agua_actual_hm3",
+    "porcentaje",
+    "variacion_hm3",
+    "variacion_pct",
+]
+
+
+def observaciones(record):
+    """Una fila por observación: actual, semana anterior y años anteriores."""
+    pares = [("actual", record["ultimo"]), ("semana_anterior", record["semana_anterior"])]
+    pares += [(str(h["anio"]), h) for h in record["anios_anteriores"]]
+    filas = []
+    for referencia, obs in pares:
+        if not obs:
+            continue
+        filas.append(
+            [referencia]
+            + ["" if obs.get(k) is None else obs.get(k) for k in CAMPOS_CSV[1:]]
+        )
+    return filas
+
+
+def salida_records(records, modo):
+    es_cuenca = "embalse" not in records[0]
+    if modo == "json":
+        print(json.dumps(records, ensure_ascii=False, indent=2))
+        return
+    if modo == "csv":
+        w = csv.writer(sys.stdout, lineterminator="\n")
+        w.writerow((["cuenca"] if es_cuenca else ["embalse", "cuenca"]) + CAMPOS_CSV)
+        for r in records:
+            prefijo = [r["cuenca"]] if es_cuenca else [r["embalse"], r["cuenca"]]
+            for fila in observaciones(r):
+                w.writerow(prefijo + fila)
+        return
+
+    bloques = []
+    for r in records:
+        u, s = r["ultimo"], r["semana_anterior"]
+        if es_cuenca:
+            lineas = ["Cuenca: {}".format(r["cuenca"])]
+            if u.get("embalses_con_dato"):
+                lineas.append(
+                    "  Embalses con dato  {}".format(u["embalses_con_dato"])
+                )
+        else:
+            lineas = ["{} — {}".format(r["embalse"], r["cuenca"])]
+        capacidad = " de " + fmt_hm3(u["agua_total_hm3"]) if u["agua_total_hm3"] else ""
+        lineas.append(
+            "  Último dato        {}   {}{} ({})".format(
+                u["fecha"], fmt_hm3(u["agua_actual_hm3"]), capacidad,
+                fmt_pct(u["porcentaje"]),
+            )
+        )
+        if s:
+            lineas.append(
+                "  Semana anterior    {}   {}   {} ({})".format(
+                    s["fecha"], fmt_hm3(s["agua_actual_hm3"]),
+                    fmt_sig(s["variacion_hm3"], 1, " hm³"),
+                    fmt_sig(s["variacion_pct"], 1, " %"),
+                )
+            )
+        if r["anios_anteriores"]:
+            filas = [
+                [
+                    str(h["anio"]),
+                    h["fecha"],
+                    fmt_hm3(h["agua_actual_hm3"]),
+                    fmt_pct(h["porcentaje"]),
+                    fmt_sig(h["variacion_hm3"], 1, " hm³"),
+                    "(" + fmt_sig(h["variacion_pct"], 1, " %") + ")",
+                ]
+                for h in r["anios_anteriores"]
+            ]
+            filas.append(
+                [
+                    "",
+                    "",
+                    fmt_hm3(u["agua_actual_hm3"]),
+                    fmt_pct(u["porcentaje"]),
+                    "",
+                    "(actual)",
+                ]
+            )
+            lineas.append("")
+            lineas.append("  Misma semana de años anteriores")
+            lineas.extend(
+                "    " + ln
+                for ln in tabla(
+                    ["año", "fecha", "agua actual", "%", "variación", ""],
+                    filas,
+                    [False, False, True, True, True, False],
+                )
+            )
+        bloques.append("\n".join(lineas))
+    print("\n\n".join(bloques))
+
+
+# --------------------------------------------------------------------------
+# comandos
+# --------------------------------------------------------------------------
+
+
+def cmd_buscar(args):
+    con = abrir_db()
+    resultados = buscar_embalses(con, args.nombre)
+    if not resultados:
+        log("sin resultados para {!r}".format(args.nombre))
+        return 1
+    if not args.json and not args.csv:
+        n = len(resultados)
+        log("{} coincidencia{}".format(n, "" if n == 1 else "s"))
+    salida_buscar(resultados, "json" if args.json else "csv" if args.csv else "texto")
+    return 0
+
+
+def cmd_estado(args):
+    con = abrir_db()
+    coincidencias = buscar_embalses(con, args.nombre)
+    if not coincidencias:
+        log("sin resultados para {!r}".format(args.nombre))
+        return 1
+    records = []
+    for nombre, cuenca in coincidencias:
+        r = resumen(serie_embalse(con, nombre, cuenca))
+        if r is None:
+            log("aviso: {} no tiene datos".format(nombre))
+            continue
+        records.append({"embalse": nombre, "cuenca": cuenca, **r})
+    if not records:
+        log("sin datos para {!r}".format(args.nombre))
+        return 1
+    salida_records(records, "json" if args.json else "csv" if args.csv else "texto")
+    return 0
+
+
+def cmd_cuenca(args):
+    con = abrir_db()
+    patron = sin_acentos(args.nombre)
+    cuencas = [
+        c for (c,) in con.execute("SELECT DISTINCT cuenca FROM embalses ORDER BY cuenca")
+        if patron in sin_acentos(c)
+    ]
+    if not cuencas:
+        log("sin cuencas que coincidan con {!r}".format(args.nombre))
+        return 1
+    records = []
+    for cuenca in cuencas:
+        r = resumen(serie_cuenca(con, cuenca))
+        if r is None:
+            log("aviso: {} no tiene datos".format(cuenca))
+            continue
+        records.append({"cuenca": cuenca, **r})
+    if not records:
+        log("sin datos para {!r}".format(args.nombre))
+        return 1
+    salida_records(records, "json" if args.json else "csv" if args.csv else "texto")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="embalses",
+        description="Consulta el boletín hidrológico semanal del MITECO "
+        "(BD-Embalses.mdb).",
+    )
+    sub = parser.add_subparsers(dest="comando", required=True)
+
+    def añadir(nombre, ayuda, funcion):
+        p = sub.add_parser(nombre, help=ayuda, description=ayuda)
+        p.add_argument("nombre", metavar="NOMBRE")
+        grupo = p.add_mutually_exclusive_group()
+        grupo.add_argument("--json", action="store_true", help="salida JSON")
+        grupo.add_argument("--csv", action="store_true", help="salida CSV")
+        p.set_defaults(func=funcion)
+
+    añadir("buscar", "lista los embalses que coincidan con NOMBRE", cmd_buscar)
+    añadir(
+        "estado",
+        "último dato, variación semanal y mismos datos de años anteriores de un embalse",
+        cmd_estado,
+    )
+    añadir("cuenca", "lo mismo agregado por cuenca", cmd_cuenca)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except sqlite3.Error as exc:
+        log("error leyendo la caché: {} (borra {})".format(exc, cache_dir()))
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
