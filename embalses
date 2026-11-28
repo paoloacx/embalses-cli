@@ -17,6 +17,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import math
 import os
 import re
 import shutil
@@ -65,9 +66,11 @@ def num(texto):
     if "," in texto:
         texto = texto.replace(".", "").replace(",", ".")
     try:
-        return float(texto)
-    except ValueError:
-        return None
+        valor = float(texto)
+        if not math.isfinite(valor): raise ValueError("valor no finito")
+        return valor
+    except ValueError as exc:
+        raise ValueError("número inválido en el boletín: {!r}".format(texto)) from exc
 
 
 def redondear(valor, decimales=2):
@@ -101,7 +104,7 @@ def cache_dir():
 def exige_mdbtools():
     faltan = [h for h in ("mdb-tables", "mdb-export") if not shutil.which(h)]
     if faltan:
-        sys.exit(
+        raise RuntimeError(
             "Falta mdbtools ({}). Instálalo con:\n"
             "  macOS:  brew install mdbtools\n"
             "  Debian: sudo apt install mdbtools".format(", ".join(faltan))
@@ -272,7 +275,7 @@ def refrescar(cache, db):
             meta = {}
     url = url_del_zip()
     cabeceras = {}
-    if meta.get("last_modified") and meta.get("url") == url:
+    if os.path.exists(db) and meta.get("last_modified") and meta.get("url") == url:
         cabeceras["If-Modified-Since"] = meta["last_modified"]
     log("comprobando el boletín en miteco.gob.es…")
     estado, respuesta, cuerpo = descargar(url, cabeceras)
@@ -301,6 +304,7 @@ def refrescar(cache, db):
                 os.path.basename(mdb), os.path.getsize(mdb) / 1e6
             )
         )
+        exige_mdbtools()
         construir_cache(mdb, db)
     finally:
         shutil.rmtree(trabajo, ignore_errors=True)
@@ -318,7 +322,6 @@ def refrescar(cache, db):
 
 def abrir_db():
     """Devuelve una conexión a la caché, actualizándola si toca."""
-    exige_mdbtools()
     cache = cache_dir()
     db = os.path.join(cache, "embalses.sqlite3")
     meta_ruta = os.path.join(cache, "meta.json")
@@ -354,8 +357,8 @@ def abrir_db():
 def buscar_embalses(con, patron):
     norm = sin_acentos(patron)
     filas = con.execute(
-        "SELECT nombre, cuenca FROM embalses WHERE norm LIKE ? ORDER BY nombre",
-        ("%" + norm + "%",),
+        "SELECT nombre, cuenca FROM embalses WHERE instr(norm, ?) > 0 ORDER BY nombre",
+        (norm,),
     ).fetchall()
 
     def orden(item):
@@ -436,7 +439,7 @@ def resumen(serie):
     if not serie:
         return None
     ultimo = serie[-1]
-    anterior = serie[-2] if len(serie) > 1 else None
+    anterior = serie[-2] if len(serie) > 1 and (ultimo["fecha"] - serie[-2]["fecha"]).days == 7 else None
     dif, pct = variacion(ultimo["actual"], anterior["actual"] if anterior else None)
     actual = {
         "fecha": ultimo["fecha"].isoformat(),
@@ -510,7 +513,7 @@ def salida_buscar(resultados, modo):
         print(
             json.dumps(
                 [{"embalse": n, "cuenca": c} for n, c in resultados],
-                ensure_ascii=False,
+                ensure_ascii=False, allow_nan=False,
                 indent=2,
             )
         )
@@ -553,7 +556,7 @@ def observaciones(record):
 def salida_records(records, modo):
     es_cuenca = "embalse" not in records[0]
     if modo == "json":
-        print(json.dumps(records, ensure_ascii=False, indent=2))
+        print(json.dumps(records, ensure_ascii=False, allow_nan=False, indent=2))
         return
     if modo == "csv":
         w = csv.writer(sys.stdout, lineterminator="\n")
@@ -575,7 +578,7 @@ def salida_records(records, modo):
                 )
         else:
             lineas = ["{} — {}".format(r["embalse"], r["cuenca"])]
-        capacidad = " de " + fmt_hm3(u["agua_total_hm3"]) if u["agua_total_hm3"] else ""
+        capacidad = " de " + fmt_hm3(u["agua_total_hm3"]) if u["agua_total_hm3"] is not None else ""
         lineas.append(
             "  Último dato        {}   {}{} ({})".format(
                 u["fecha"], fmt_hm3(u["agua_actual_hm3"]), capacidad,
@@ -715,8 +718,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except sqlite3.Error as exc:
-        log("error leyendo la caché: {} (borra {})".format(exc, cache_dir()))
+    except (sqlite3.Error, ValueError, OSError) as exc:
+        log("error leyendo los datos: {} (si la caché está dañada, borra {})".format(exc, cache_dir()))
         return 2
 
 
