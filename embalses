@@ -271,6 +271,7 @@ def refrescar(cache, db):
         try:
             with open(meta_ruta, encoding="utf-8") as fh:
                 meta = json.load(fh)
+            if not isinstance(meta, dict): meta = {}
         except (OSError, ValueError):
             meta = {}
     url = url_del_zip()
@@ -329,8 +330,11 @@ def abrir_db():
     if os.path.exists(db) and os.path.exists(meta_ruta):
         try:
             with open(meta_ruta, encoding="utf-8") as fh:
-                comprobado = json.load(fh).get("checked_at", 0)
-            fresco = (dt.datetime.now(dt.timezone.utc).timestamp() - comprobado) < TTL
+                meta = json.load(fh)
+                comprobado = meta.get("checked_at", 0) if isinstance(meta, dict) else 0
+            if not isinstance(comprobado, (int, float)) or not math.isfinite(comprobado):
+                comprobado = 0
+            fresco = 0 <= (dt.datetime.now(dt.timezone.utc).timestamp() - comprobado) < TTL
         except (OSError, ValueError):
             fresco = False
     if not fresco:
