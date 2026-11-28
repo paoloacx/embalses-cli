@@ -165,3 +165,7 @@ Si prefieres no pasar por el terminal, los mismos datos con mapas y series por c
 Ejecutadas en Linux: comparación exacta de las 725.717 filas de los 402 embalses con el MDB original; sumas de las 16 cuencas; 2.460 ejecuciones de comandos con texto, JSON y CSV sobre la caché real. Probados nombres con acentos, mayúsculas, comas y fragmentos; cero, nulos, serie corta, red caída y ausencia de caché.
 
 Corregidos: búsqueda literal de `%` y `_`, capacidad cero visible, uso de caché sin mdbtools, rechazo de números inválidos/no finitos y descarga sin petición condicional cuando falta la base local. Una observación antigua no se etiqueta como semana anterior si no dista exactamente siete días. Caché corrupta: error explícito y código 2, sin números inventados. Sin coincidencias: código 1 y diagnóstico por stderr, también con JSON/CSV. No se han ejecutado pruebas en macOS ni Windows.
+
+## Licencia
+
+MIT. Puedes usar, copiar, modificar y redistribuir el código; solo tienes que conservar el aviso de copyright que va en [LICENSE](LICENSE).
