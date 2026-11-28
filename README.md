@@ -20,7 +20,7 @@ sudo apt install mdbtools      # Debian, Ubuntu
 sudo pacman -S mdbtools        # Arch
 ```
 
-Al arrancar, el script comprueba que `mdb-tables` y `mdb-export` están disponibles y, si falta alguno, lo dice con el comando que hay que ejecutar.
+Al reconstruir la caché, el script comprueba que `mdb-tables` y `mdb-export` están disponibles y, si falta alguno, lo dice con el comando que hay que ejecutar.
 
 ## Instalación
 
@@ -148,7 +148,7 @@ Para forzar la descarga basta con borrar la carpeta:
 rm -rf ~/.cache/embalses
 ```
 
-Si no hay red, el programa avisa por stderr y responde con lo que tenga en caché. La ubicación se puede mover con `XDG_CACHE_HOME`.
+Una caché válida puede consultarse sin mdbtools. Si no hay red, el programa avisa por stderr y responde con lo que tenga en caché. La ubicación se puede mover con `XDG_CACHE_HOME`.
 
 ## Dependencia del boletín del MITECO
 
@@ -159,3 +159,9 @@ El proyecto no tiene nada que ver con el MITECO. Los datos son suyos; esto es so
 ## Versión web
 
 Si prefieres no pasar por el terminal, los mismos datos con mapas y series por cuenca, comunidad autónoma y embalse están en [embalses.mirloapps.es](https://embalses.mirloapps.es/).
+
+## Pruebas ampliadas (28 de noviembre de 2026)
+
+Ejecutadas en Linux: comparación exacta de las 725.717 filas de los 402 embalses con el MDB original; sumas de las 16 cuencas; 2.460 ejecuciones de comandos con texto, JSON y CSV sobre la caché real. Probados nombres con acentos, mayúsculas, comas y fragmentos; cero, nulos, serie corta, red caída y ausencia de caché.
+
+Corregidos: búsqueda literal de `%` y `_`, capacidad cero visible, uso de caché sin mdbtools, rechazo de números inválidos/no finitos y descarga sin petición condicional cuando falta la base local. Una observación antigua no se etiqueta como semana anterior si no dista exactamente siete días. Caché corrupta: error explícito y código 2, sin números inventados. Sin coincidencias: código 1 y diagnóstico por stderr, también con JSON/CSV. No se han ejecutado pruebas en macOS ni Windows.
