@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Paolo AC
+# Distribuido bajo GPL-3.0. El texto completo va en LICENSE.
 """embalses — consulta el boletín hidrológico semanal del MITECO.
 
 Descarga el ZIP del boletín (BD-Embalses.mdb), lo exporta con mdbtools y

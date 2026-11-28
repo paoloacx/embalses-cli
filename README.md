@@ -168,4 +168,4 @@ Corregidos: búsqueda literal de `%` y `_`, capacidad cero visible, uso de cach�
 
 ## Licencia
 
-MIT. Puedes usar, copiar, modificar y redistribuir el código; solo tienes que conservar el aviso de copyright que va en [LICENSE](LICENSE).
+GPL-3.0. Puedes usar, copiar y modificar el código. Si distribuyes una versión modificada, tiene que ir con esta misma licencia y con el código a la vista. Las versiones publicadas antes de este cambio siguen bajo MIT para quien ya las tenga.
