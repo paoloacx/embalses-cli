@@ -160,6 +160,25 @@ El proyecto no tiene nada que ver con el MITECO. Los datos son suyos; esto es so
 
 Si prefieres no pasar por el terminal, los mismos datos con mapas y series por cuenca, comunidad autónoma y embalse están en [embalses.mirloapps.es](https://embalses.mirloapps.es/).
 
+## MCP
+
+Los mismos datos, para asistentes de IA: un servidor [MCP](https://modelcontextprotocol.io) en
+Cloudflare con cinco herramientas —`nivel_embalse`, `ranking`, `historico`, `records` y
+`estado_datos`— que lee por HTTPS los JSON que publica la web y no guarda nada.
+
+```json
+{
+  "mcpServers": {
+    "embalses": {
+      "url": "https://embalses-mcp.paolocorreyero.workers.dev/mcp"
+    }
+  }
+}
+```
+
+Cada respuesta cita al MITECO y la fecha del dato. El código, las herramientas y cómo desplegarlo
+están en [`mcp/`](mcp/README.md).
+
 ## Pruebas ampliadas (28 de noviembre de 2026)
 
 Ejecutadas en Linux: comparación exacta de las 725.717 filas de los 402 embalses con el MDB original; sumas de las 16 cuencas; 2.460 ejecuciones de comandos con texto, JSON y CSV sobre la caché real. Probados nombres con acentos, mayúsculas, comas y fragmentos; cero, nulos, serie corta, red caída y ausencia de caché.

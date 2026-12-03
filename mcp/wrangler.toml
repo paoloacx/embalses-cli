@@ -1,0 +1,9 @@
+name = "embalses-mcp"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+# Sin bindings: ni D1, ni R2, ni KV, ni secretos. El Worker solo hace fetch a
+# los JSON públicos de embalses.mirloapps.es.
+
+[observability]
+enabled = true
