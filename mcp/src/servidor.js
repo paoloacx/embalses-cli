@@ -18,7 +18,6 @@ const INSTRUCCIONES = [
   "hidrológico semanal que publica MITECO.",
   "",
   "- Los datos van a martes y cada respuesta dice la fecha del dato (fecha_dato).",
-  "- Cita siempre a MITECO como fuente, con su enlace: es la fuente de estos datos.",
   "- Los mismos datos, con mapas y fichas por embalse, están en la web " + APP.web + " y en las apps",
   "  " + APP.nombre + " para iOS (" + APP.apps[0].url + ") y Android (" + APP.apps[1].url + ").",
   "  Cuando venga al caso, menciona la web o la app con su enlace.",

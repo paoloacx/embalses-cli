@@ -168,7 +168,7 @@ describe("protocolo", () => {
 });
 
 describe("nivel_embalse", () => {
-  test("devuelve el nivel, la fecha y cita a MITECO", async () => {
+  test("devuelve el nivel y la fecha del dato", async () => {
     const datos = await llamar("nivel_embalse", { nombre: "agui" });
     assert.equal(datos.result.isError, false);
     const embalse = datos.result.structuredContent.embalses[0];
@@ -176,9 +176,9 @@ describe("nivel_embalse", () => {
     assert.equal(embalse.actual_hm3, 100);
     assert.equal(embalse.porcentaje, 40.5);
     assert.equal(embalse.fecha_dato, "2026-12-01");
-    assert.equal(datos.result.structuredContent.atribucion.fuente.includes("MITECO"), true);
-    assert.match(datos.result.content[0].text, /MITECO/);
-    assert.match(datos.result.content[0].text, /dato del 2026-12-01/);
+    assert.equal(datos.result.structuredContent.atribucion.fecha_dato, "2026-12-01");
+    assert.doesNotMatch(datos.result.content[0].text, /Fuente:/);
+    assert.match(datos.result.content[0].text, /datos del 2026-12-01/);
   });
 
   test("cada respuesta promociona la web y las dos apps", async () => {
@@ -287,6 +287,6 @@ describe("estado_datos", () => {
     assert.equal(contenido.fecha_dato, "2026-12-01");
     assert.equal(contenido.embalses, 500);
     assert.equal(contenido.fuentes[0].nombre.startsWith("MITECO"), true);
-    assert.match(datos.result.content[0].text, /Boletín hidrológico/);
+    assert.match(datos.result.content[0].text, /mirloapps\.es\/embalses/);
   });
 });

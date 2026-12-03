@@ -25,8 +25,8 @@ GET  /health  estado del Worker
 
 ## La web y las apps
 
-Cada respuesta lleva, además de la cita al MITECO y la fecha del dato, el enlace a la web y a las
-apps que publican lo mismo con mapas y fichas por embalse:
+Cada respuesta lleva la fecha del dato y el enlace a la web y a las apps que publican lo mismo con
+mapas y fichas por embalse:
 
 - Web: <https://www.mirloapps.es/embalses/>
 - iOS: <https://apps.apple.com/es/app/embalses-espa%C3%B1a/id6758863322>
@@ -43,8 +43,9 @@ apps que publican lo mismo con mapas y fichas por embalse:
 | `estado_datos` | fecha del dato, total nacional, cobertura de las series y fuentes citadas |
 
 Todas las respuestas llevan `structuredContent` para programas y un texto para leer, y las dos cosas
-citan a **MITECO** y la fecha del dato. Si un nombre no existe, el error dice qué nombres sí hay; si
-un límite se pasa del máximo, dice cuál es el máximo y no recorta nada en silencio.
+dicen la fecha del dato y enlazan a la web y a las apps. Si un nombre no existe, el error dice qué
+nombres sí hay; si un límite se pasa del máximo, dice cuál es el máximo y no recorta nada en
+silencio.
 
 ## Ejemplo
 
@@ -60,7 +61,7 @@ Un embalse para «Aguilar»
 
 Aguilar (Duero · Castilla y León) 103 hm³ de 247 hm³ · 41,7 % · +3 hm³ en la semana
 
-Fuente: MITECO · Boletín hidrológico · … · dato del 2026-12-01
+Embalses España · web: https://www.mirloapps.es/embalses/ · iOS: … · Android: … · datos del 2026-12-01
 ```
 
 ## Datos
@@ -79,8 +80,8 @@ Los cuatro primeros se piden por HTTPS en cada consulta, con un recordatorio en 
 cinco minutos para no repetir la misma descarga; en disco no se guarda nada. `regions.json` no se
 descarga: la comunidad y la provincia de cada embalse ya vienen en `reservoirs.json`.
 
-Fuente: **MITECO · Boletín hidrológico**
-<https://www.miteco.gob.es/es/agua/temas/evaluacion-de-los-recursos-hidricos/boletin-hidrologico/default.aspx>
+Los datos son del **boletín hidrológico del MITECO**: los publica la web de Embalses y este servidor
+solo los lee.
 
 ## Qué recursos usa
 

@@ -3,11 +3,6 @@
 // del isolate para no repetir la misma descarga dentro de una misma petición.
 
 export const BASE = "https://embalses.mirloapps.es";
-export const FUENTE = {
-  nombre: "MITECO · Boletín hidrológico",
-  url: "https://www.miteco.gob.es/es/agua/temas/evaluacion-de-los-recursos-hidricos/boletin-hidrologico/default.aspx",
-};
-
 // La web y las apps que publican estos mismos datos: van en cada respuesta.
 export const APP = {
   nombre: "Embalses España",
@@ -78,11 +73,9 @@ export function olvidarCache() {
   memoria.clear();
 }
 
-/** Atribución, fecha y promoción que acompañan a cada respuesta. */
+/** La fecha del dato y la web y las apps que lo publican, en cada respuesta. */
 export function atribucion(fechaDato, extra = {}) {
   return {
-    fuente: FUENTE.nombre,
-    url: FUENTE.url,
     fecha_dato: fechaDato,
     app: {
       nombre: APP.nombre,
@@ -95,10 +88,7 @@ export function atribucion(fechaDato, extra = {}) {
 
 export function pestana(fechaDato) {
   const tiendas = APP.apps.map((app) => app.plataforma + ": " + app.url).join(" · ");
-  return [
-    APP.nombre + " · web: " + APP.web + " · " + tiendas,
-    "Fuente: " + FUENTE.nombre + " · " + FUENTE.url + " · dato del " + fechaDato,
-  ].join("\n");
+  return APP.nombre + " · web: " + APP.web + " · " + tiendas + " · datos del " + fechaDato;
 }
 
 /** Número con coma decimal y sin ceros de relleno. */

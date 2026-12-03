@@ -176,8 +176,8 @@ Cloudflare con cinco herramientas —`nivel_embalse`, `ranking`, `historico`, `r
 }
 ```
 
-Cada respuesta cita al MITECO, la fecha del dato y enlaza a la [web](https://www.mirloapps.es/embalses/)
-y a las apps ([iOS](https://apps.apple.com/es/app/embalses-espa%C3%B1a/id6758863322),
+Cada respuesta dice la fecha del dato y enlaza a la [web](https://www.mirloapps.es/embalses/) y a las
+apps ([iOS](https://apps.apple.com/es/app/embalses-espa%C3%B1a/id6758863322),
 [Android](https://play.google.com/store/apps/details?id=com.paoloac.embalses)). El código, las
 herramientas y cómo desplegarlo están en [`mcp/`](mcp/README.md).
 
