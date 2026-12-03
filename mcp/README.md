@@ -23,6 +23,15 @@ GET  /health  estado del Worker
 }
 ```
 
+## La web y las apps
+
+Cada respuesta lleva, además de la cita al MITECO y la fecha del dato, el enlace a la web y a las
+apps que publican lo mismo con mapas y fichas por embalse:
+
+- Web: <https://www.mirloapps.es/embalses/>
+- iOS: <https://apps.apple.com/es/app/embalses-espa%C3%B1a/id6758863322>
+- Android: <https://play.google.com/store/apps/details?id=com.paoloac.embalses>
+
 ## Herramientas
 
 | Herramienta | Para qué |

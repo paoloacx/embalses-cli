@@ -181,6 +181,18 @@ describe("nivel_embalse", () => {
     assert.match(datos.result.content[0].text, /dato del 2026-12-01/);
   });
 
+  test("cada respuesta promociona la web y las dos apps", async () => {
+    const datos = await llamar("nivel_embalse", { nombre: "aguilar" });
+    const texto = datos.result.content[0].text;
+    assert.match(texto, /https:\/\/www\.mirloapps\.es\/embalses\//);
+    assert.match(texto, /apps\.apple\.com\/es\/app\/embalses/);
+    assert.match(texto, /play\.google\.com\/store\/apps\/details\?id=com\.paoloac\.embalses/);
+    const app = datos.result.structuredContent.atribucion.app;
+    assert.equal(app.nombre, "Embalses España");
+    assert.equal(app.web, "https://www.mirloapps.es/embalses/");
+    assert.deepEqual(app.apps.map((una) => una.plataforma), ["iOS", "Android"]);
+  });
+
   test("sin coincidencias es un error que se explica", async () => {
     const datos = await llamar("nivel_embalse", { nombre: "zzzz" });
     assert.equal(datos.result.isError, true);

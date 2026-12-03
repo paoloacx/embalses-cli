@@ -26,6 +26,10 @@ y récords.</p>
 <code>GET /health</code> devuelve el estado.</p>
 <p>Herramientas: <code>nivel_embalse</code>, <code>ranking</code>, <code>historico</code>,
 <code>records</code> y <code>estado_datos</code>.</p>
+<p>Los mismos datos, con mapas y fichas por embalse, en la web
+<a href="https://www.mirloapps.es/embalses/">mirloapps.es/embalses</a> y en las apps
+<a href="https://apps.apple.com/es/app/embalses-espa%C3%B1a/id6758863322">iOS</a> y
+<a href="https://play.google.com/store/apps/details?id=com.paoloac.embalses">Android</a>.</p>
 <p>Datos: <a href="https://www.miteco.gob.es/es/agua/temas/evaluacion-de-los-recursos-hidricos/boletin-hidrologico/default.aspx">MITECO ·
 Boletín hidrológico</a> · <a href="${WEB}">embalses.mirloapps.es</a>.</p>
 </body>

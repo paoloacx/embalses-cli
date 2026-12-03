@@ -8,6 +8,24 @@ export const FUENTE = {
   url: "https://www.miteco.gob.es/es/agua/temas/evaluacion-de-los-recursos-hidricos/boletin-hidrologico/default.aspx",
 };
 
+// La web y las apps que publican estos mismos datos: van en cada respuesta.
+export const APP = {
+  nombre: "Embalses España",
+  web: "https://www.mirloapps.es/embalses/",
+  apps: [
+    {
+      plataforma: "iOS",
+      tienda: "App Store",
+      url: "https://apps.apple.com/es/app/embalses-espa%C3%B1a/id6758863322",
+    },
+    {
+      plataforma: "Android",
+      tienda: "Google Play",
+      url: "https://play.google.com/store/apps/details?id=com.paoloac.embalses",
+    },
+  ],
+};
+
 const TTL_MS = 5 * 60 * 1000;
 const memoria = new Map();
 
@@ -60,18 +78,27 @@ export function olvidarCache() {
   memoria.clear();
 }
 
-/** Atribución y fecha que acompañan a cada respuesta. */
+/** Atribución, fecha y promoción que acompañan a cada respuesta. */
 export function atribucion(fechaDato, extra = {}) {
   return {
     fuente: FUENTE.nombre,
     url: FUENTE.url,
     fecha_dato: fechaDato,
+    app: {
+      nombre: APP.nombre,
+      web: APP.web,
+      apps: APP.apps,
+    },
     ...extra,
   };
 }
 
 export function pestana(fechaDato) {
-  return "Fuente: " + FUENTE.nombre + " · " + FUENTE.url + " · dato del " + fechaDato;
+  const tiendas = APP.apps.map((app) => app.plataforma + ": " + app.url).join(" · ");
+  return [
+    APP.nombre + " · web: " + APP.web + " · " + tiendas,
+    "Fuente: " + FUENTE.nombre + " · " + FUENTE.url + " · dato del " + fechaDato,
+  ].join("\n");
 }
 
 /** Número con coma decimal y sin ceros de relleno. */
