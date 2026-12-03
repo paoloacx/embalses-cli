@@ -77,6 +77,7 @@ export function olvidarCache() {
 export function atribucion(fechaDato, extra = {}) {
   return {
     fecha_dato: fechaDato,
+    fuente: "MITECO",
     app: {
       nombre: APP.nombre,
       web: APP.web,
@@ -88,7 +89,10 @@ export function atribucion(fechaDato, extra = {}) {
 
 export function pestana(fechaDato) {
   const tiendas = APP.apps.map((app) => app.plataforma + ": " + app.url).join(" · ");
-  return APP.nombre + " · web: " + APP.web + " · " + tiendas + " · datos del " + fechaDato;
+  return [
+    APP.nombre + " · web: " + APP.web + " · " + tiendas + " · datos del " + fechaDato,
+    "Fuente: MITECO",
+  ].join("\n");
 }
 
 /** Número con coma decimal y sin ceros de relleno. */

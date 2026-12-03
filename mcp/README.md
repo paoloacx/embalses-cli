@@ -43,7 +43,8 @@ mapas y fichas por embalse:
 | `estado_datos` | fecha del dato, total nacional, cobertura de las series y fuentes citadas |
 
 Todas las respuestas llevan `structuredContent` para programas y un texto para leer, y las dos cosas
-dicen la fecha del dato y enlazan a la web y a las apps. Si un nombre no existe, el error dice qué
+citan la fuente (`Fuente: MITECO`, sin enlace), dicen la fecha del dato y enlazan a la web y a las
+apps. Si un nombre no existe, el error dice qué
 nombres sí hay; si un límite se pasa del máximo, dice cuál es el máximo y no recorta nada en
 silencio.
 
@@ -62,6 +63,7 @@ Un embalse para «Aguilar»
 Aguilar (Duero · Castilla y León) 103 hm³ de 247 hm³ · 41,7 % · +3 hm³ en la semana
 
 Embalses España · web: https://www.mirloapps.es/embalses/ · iOS: … · Android: … · datos del 2026-12-01
+Fuente: MITECO
 ```
 
 ## Datos

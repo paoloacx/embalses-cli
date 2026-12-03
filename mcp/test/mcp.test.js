@@ -177,8 +177,10 @@ describe("nivel_embalse", () => {
     assert.equal(embalse.porcentaje, 40.5);
     assert.equal(embalse.fecha_dato, "2026-12-01");
     assert.equal(datos.result.structuredContent.atribucion.fecha_dato, "2026-12-01");
-    assert.doesNotMatch(datos.result.content[0].text, /Fuente:/);
+    assert.equal(datos.result.structuredContent.atribucion.fuente, "MITECO");
+    assert.match(datos.result.content[0].text, /Fuente: MITECO\n?$/);
     assert.match(datos.result.content[0].text, /datos del 2026-12-01/);
+    assert.doesNotMatch(datos.result.content[0].text, /miteco\.gob\.es/);
   });
 
   test("cada respuesta promociona la web y las dos apps", async () => {
